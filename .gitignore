@@ -1,0 +1,4 @@
+node_modules/
+.DS_Store
+Thumbs.db
+coffee_recipe_app.html

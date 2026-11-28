@@ -1,0 +1,12 @@
+{
+  "name": "brewlab-coffee-app",
+  "version": "1.2.0",
+  "private": true,
+  "description": "BrewLab - ハンドドリップコーヒー抽出レシピ保存・改善PWA",
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/input.css -o ./styles.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}

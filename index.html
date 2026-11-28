@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#3E2723" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="ハンドドリップコーヒーの抽出レシピ保存・改善用パーソナルPWA" />
+  <title>BrewLab - コーヒーレシピ開発ノート</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="min-h-screen">
+
+  <!-- アプリコンテナ（スマホ幅を基準に中央寄せ） -->
+  <div id="app" class="max-w-md mx-auto min-h-screen relative bg-espresso-50 shadow-sm">
+    <!-- ヘッダー -->
+    <header id="app-header" class="sticky top-0 z-30 bg-espresso-800 text-white px-4 py-3.5 shadow-md flex items-center justify-between">
+      <!-- JSで動的描画 -->
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main id="app-main" class="p-4">
+      <div class="py-12 text-center text-sm text-espresso-400">読み込み中...</div>
+    </main>
+  </div>
+
+  <!-- モーダルコンテナ（ログ追加/編集・バックアップ/同期設定など） -->
+  <div id="modal-root" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <!-- JSで動的描画 -->
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast-root" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm pointer-events-none"></div>
+
+  <script src="./storage.js"></script>
+  <script src="./gist-sync.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
