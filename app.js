@@ -17,6 +17,9 @@
     wakeLockActive: false,
     wakeLockDesired: false,
     editDraft: null,
+    editDraftFromAI: false,
+    includeJsonInPrompt: true,
+    aiImportTargetRecipeId: null,
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
     syncStatus: 'idle', // 'idle' | 'syncing' | 'synced' | 'pending' | 'error'
     syncMessage: '',
@@ -28,7 +31,7 @@
     },
     deferredInstallPrompt: null,
     swWaitingWorker: null,
-    modalOpen: null // null | 'log' | 'backup'
+    modalOpen: null // null | 'log' | 'backup' | 'ai-import'
   };
 
   let syncDebounceTimer = null;
@@ -310,7 +313,29 @@
     }
 
     text += `\n【今回相談したいこと】\n（ここに具体的な悩みや目指す味の方向性を追記してください）`;
+    if (state.includeJsonInPrompt && typeof BrewAIImport !== 'undefined') {
+      text += `\n\n${BrewAIImport.IMPROVEMENT_JSON_SUFFIX}`;
+    }
     return text;
+  }
+
+  async function writeClipboardText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (!ok) throw new Error('Clipboard copy failed');
+      return true;
+    }
   }
 
   async function copyForGemini(recipeId) {
@@ -318,23 +343,18 @@
     if (!recipe) return;
     const promptText = generateAIPrompt(recipe, state.copyLogLimit);
     try {
-      await navigator.clipboard.writeText(promptText);
+      await writeClipboardText(promptText);
       showToast(
         'Gemini相談用テキストをコピーしました！',
         `<a href="https://gemini.google.com/" target="_blank" rel="noopener" class="shrink-0 bg-amber-500 hover:bg-amber-400 text-espresso-900 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">Geminiを開く ${icons.external}</a>`
       );
-    } catch (err) {
-      const ta = document.createElement('textarea');
-      ta.value = promptText;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      showToast(
-        'コピーしました！Geminiに貼り付けて相談できます',
-        `<a href="https://gemini.google.com/" target="_blank" rel="noopener" class="shrink-0 bg-amber-500 text-espresso-900 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">開く ${icons.external}</a>`
-      );
+    } catch (_) {
+      showToast('コピーに失敗しました');
     }
+  }
+
+  function toggleIncludeJsonInPrompt(checked) {
+    state.includeJsonInPrompt = Boolean(checked);
   }
 
   // ==========================================
@@ -344,6 +364,7 @@
     state.view = 'list';
     state.selectedRecipeId = null;
     state.editDraft = null;
+    state.editDraftFromAI = false;
     window.scrollTo(0, 0);
     render();
   }
@@ -352,11 +373,13 @@
     state.view = 'detail';
     state.selectedRecipeId = id;
     state.editDraft = null;
+    state.editDraftFromAI = false;
     window.scrollTo(0, 0);
     render();
   }
 
   function navigateToEdit(id = null) {
+    state.editDraftFromAI = false;
     if (id) {
       const target = state.recipes.find((r) => r.id === id);
       if (!target) return;
@@ -531,9 +554,14 @@
         ${filtered.length === 0 ? `
           <div class="text-center py-12 bg-white rounded-2xl border border-espresso-200/70">
             <p class="text-espresso-400 text-sm mb-3">該当するレシピがありません</p>
-            <button onclick="navigateToEdit()" class="text-xs font-bold text-amber-700 bg-amber-50 px-4 py-2 rounded-lg border border-amber-200">
-              + 新しいレシピを作成
-            </button>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <button onclick="openAIImportModal()" class="text-xs font-bold text-espresso-900 bg-amber-100 px-4 py-2 rounded-lg border border-amber-300">
+                ✨ AIから取り込む
+              </button>
+              <button onclick="navigateToEdit()" class="text-xs font-bold text-amber-700 bg-amber-50 px-4 py-2 rounded-lg border border-amber-200">
+                + 新しいレシピを作成
+              </button>
+            </div>
           </div>
         ` : filtered.map((r) => {
           const logCount = (r.logs || []).length;
@@ -581,11 +609,17 @@
         }).join('')}
       </div>
 
-      <!-- 新規作成FAB（片手操作用） -->
-      <button onclick="navigateToEdit()" class="fixed bottom-6 right-5 sm:right-[calc(50%-200px)] z-30 bg-espresso-800 hover:bg-espresso-700 active:scale-95 text-white px-4 py-3.5 rounded-full shadow-lg flex items-center gap-2 font-bold text-sm transition">
-        ${icons.plus}
-        <span>新規レシピ</span>
-      </button>
+      <!-- 新規作成 & AI取り込みFAB（片手操作用） -->
+      <div class="fixed bottom-6 right-5 sm:right-[calc(50%-200px)] z-30 flex items-center gap-2">
+        <button onclick="openAIImportModal()" class="bg-amber-500 hover:bg-amber-400 active:scale-95 text-espresso-900 px-3.5 py-3.5 rounded-full shadow-lg flex items-center gap-1.5 font-extrabold text-sm transition">
+          ${icons.sparkle}
+          <span>AI取り込み</span>
+        </button>
+        <button onclick="navigateToEdit()" class="bg-espresso-800 hover:bg-espresso-700 active:scale-95 text-white px-4 py-3.5 rounded-full shadow-lg flex items-center gap-2 font-bold text-sm transition">
+          ${icons.plus}
+          <span>新規レシピ</span>
+        </button>
+      </div>
     `;
   }
 
@@ -777,13 +811,23 @@
             <option value="all" ${state.copyLogLimit === 'all' ? 'selected' : ''}>ログ全件</option>
           </select>
         </div>
-        <p class="text-xs text-espresso-200 mb-3.5 leading-relaxed">
+        <p class="text-xs text-espresso-200 mb-3 leading-relaxed">
           現在のレシピ条件・タイムテーブル・抽出ログを、Geminiへそのまま貼り付けて相談できるテキスト形式でコピーします。
         </p>
-        <button onclick="copyForGemini('${recipe.id}')" class="w-full bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-espresso-900 font-extrabold py-3 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 text-sm transition">
-          ${icons.copy}
-          <span>相談用テキストをワンボタンコピー</span>
-        </button>
+        <label class="flex items-center gap-2 text-[11px] text-espresso-100 mb-3 cursor-pointer">
+          <input type="checkbox" ${state.includeJsonInPrompt ? 'checked' : ''} onchange="toggleIncludeJsonInPrompt(this.checked)" class="rounded text-amber-500" />
+          <span>改善案にBrewLab取り込み用JSONの出力を含める</span>
+        </label>
+        <div class="space-y-2">
+          <button onclick="copyForGemini('${recipe.id}')" class="w-full bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-espresso-900 font-extrabold py-3 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 text-sm transition">
+            ${icons.copy}
+            <span>相談用テキストをワンボタンコピー</span>
+          </button>
+          <button onclick="openAIImportModal('${recipe.id}')" class="w-full bg-espresso-700 hover:bg-espresso-600 active:scale-[0.98] text-espresso-100 font-bold py-2.5 px-4 rounded-xl border border-espresso-600 flex items-center justify-center gap-1.5 text-xs transition">
+            ${icons.sparkle}
+            <span>改善案のJSONを編集画面へ取り込む</span>
+          </button>
+        </div>
       </section>
 
       <!-- 抽出コメントログ -->
@@ -866,9 +910,27 @@
   function renderEditView(el) {
     const d = state.editDraft;
     const roastOptions = ['浅煎り', '中煎り', '中深煎り', '深煎り'];
+    const isExisting = state.recipes.some((r) => r.id === d.id);
 
     el.innerHTML = `
       <form id="recipe-edit-form" onsubmit="event.preventDefault(); saveEditedRecipe();" class="space-y-5 pb-10">
+        ${state.editDraftFromAI ? `
+          <div class="bg-amber-50 border border-amber-300 text-espresso-900 rounded-2xl p-3.5 shadow-sm flex items-start gap-2.5">
+            <span class="text-amber-600 shrink-0 mt-0.5">${icons.sparkle}</span>
+            <div class="text-xs leading-relaxed">
+              <p class="font-extrabold text-amber-900 mb-0.5">AIレシピを編集画面に読み込みました</p>
+              <p class="text-espresso-700">内容を確認・微調整してから、右上の「保存」または下部の「この内容で保存する」を押してください。</p>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="flex justify-end">
+          <button type="button" onclick="openAIImportModal('${isExisting ? d.id : ''}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold border border-amber-300 transition">
+            ${icons.sparkle}
+            <span>GeminiのJSONから${state.editDraftFromAI ? '再読み込み' : '流し込み'}</span>
+          </button>
+        </div>
+
         <!-- 基本情報 -->
         <section class="bg-white rounded-2xl p-4 border border-espresso-200 shadow-sm space-y-3.5">
           <h2 class="text-xs font-extrabold text-espresso-500 uppercase tracking-wider">基本パラメータ</h2>
@@ -1067,6 +1129,7 @@
       state.recipes.unshift(d);
       showToast('新しいレシピを保存しました');
     }
+    state.editDraftFromAI = false;
     await saveData();
     navigateToDetail(d.id);
   }
@@ -1484,8 +1547,183 @@
     showToast('初期の2レシピにリセットしました');
   }
 
+  function openAIImportModal(targetRecipeId = null) {
+    state.modalOpen = 'ai-import';
+    state.aiImportTargetRecipeId = targetRecipeId || null;
+    const targetRecipe = state.aiImportTargetRecipeId
+      ? state.recipes.find((r) => r.id === state.aiImportTargetRecipeId)
+      : null;
+
+    const root = document.getElementById('modal-root');
+    root.classList.remove('hidden');
+    root.innerHTML = `
+      <div class="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between sticky top-0 bg-white pb-2 border-b border-espresso-100">
+          <div class="flex items-center gap-1.5">
+            <span class="text-amber-600">${icons.sparkle}</span>
+            <h3 class="text-base font-extrabold text-espresso-900">AIレシピを取り込む（確認後に保存）</h3>
+          </div>
+          <button onclick="closeModal()" class="text-espresso-400 hover:text-espresso-700 text-sm font-bold px-2 py-1">閉じる</button>
+        </div>
+
+        <p class="text-xs text-espresso-600 leading-relaxed">
+          Geminiが出力した回答（前後の解説文ごとでOK）を貼り付けると、内容を編集画面に流し込みます。保存前に微調整できます。
+        </p>
+
+        ${targetRecipe ? `
+          <div class="bg-espresso-50 rounded-xl p-3 border border-espresso-200 space-y-2">
+            <div class="text-[11px] font-bold text-espresso-700">取り込み先の選択（「${escapeHtml(targetRecipe.title)}」）</div>
+            <label class="flex items-center gap-2 text-xs text-espresso-800 cursor-pointer">
+              <input type="radio" name="ai-import-mode" value="new" checked class="text-amber-600" />
+              <span>新規レシピとして編集画面へ（元レシピを残す）</span>
+            </label>
+            <label class="flex items-center gap-2 text-xs text-espresso-800 cursor-pointer">
+              <input type="radio" name="ai-import-mode" value="overwrite" class="text-amber-600" />
+              <span>このレシピの上書き案として編集画面へ（ログは保持）</span>
+            </label>
+          </div>
+        ` : ''}
+
+        <button type="button" onclick="pasteAndImportAIRecipe()" class="w-full bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-espresso-900 font-extrabold py-3 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 text-sm transition">
+          ${icons.copy}
+          <span>クリップボードから貼り付けて編集画面へ</span>
+        </button>
+
+        <div class="space-y-2">
+          <label for="ai-import-textarea" class="block text-[11px] font-bold text-espresso-700">または下に手動で貼り付け（JSON / Geminiの回答全文）</label>
+          <textarea id="ai-import-textarea" rows="6"
+            placeholder='{"title": "...", "steps": [...]} または Geminiの回答全文を貼り付け'
+            class="w-full bg-espresso-50 border border-espresso-200 rounded-xl p-3 text-xs font-mono outline-none focus:border-amber-500"></textarea>
+          <div id="ai-import-error" class="hidden text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 leading-relaxed"></div>
+          <button type="button" onclick="submitAIImportText()" class="w-full bg-espresso-800 hover:bg-espresso-700 text-white font-extrabold py-3 rounded-xl text-sm shadow-sm">
+            解析して編集画面へ読み込む
+          </button>
+        </div>
+
+        <details class="bg-espresso-50 rounded-2xl p-3.5 border border-espresso-200/80 space-y-2.5 text-xs text-espresso-700">
+          <summary class="font-extrabold text-espresso-900 cursor-pointer select-none">Gemini Gem 設定用指示文 & フォーマットコピー</summary>
+          <p class="text-[11px] text-espresso-600 leading-relaxed pt-1">
+            Geminiの「Gem」に下の指示文を1度登録しておけば、次回から「浅煎りエチオピアのレシピ作って」と話しかけるだけで取り込み用JSONが出力されます。
+          </p>
+          <div class="space-y-2 pt-1">
+            <button type="button" onclick="copyGeminiGemInstructions()" class="w-full bg-white hover:bg-espresso-100 text-espresso-900 font-bold py-2.5 px-3 rounded-xl border border-espresso-300 flex items-center justify-center gap-1.5 text-xs">
+              ${icons.copy}
+              <span>Gemini Gem 用指示文をコピー</span>
+            </button>
+            <button type="button" onclick="copyQuickRecipePrompt()" class="w-full bg-white hover:bg-espresso-100 text-espresso-800 font-bold py-2 px-3 rounded-xl border border-espresso-200 flex items-center justify-center gap-1.5 text-xs">
+              ${icons.copy}
+              <span>通常チャット用レシピ作成プロンプトをコピー</span>
+            </button>
+            <a href="https://gemini.google.com/gems/create" target="_blank" rel="noopener"
+              class="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 underline pt-0.5">
+              Gemini で新しい Gem を作成する ${icons.external}
+            </a>
+          </div>
+        </details>
+      </div>
+    `;
+  }
+
+  function showAIImportError(msg) {
+    const errEl = document.getElementById('ai-import-error');
+    if (!errEl) {
+      showToast(msg);
+      return;
+    }
+    errEl.textContent = msg;
+    errEl.classList.remove('hidden');
+  }
+
+  function applyParsedRecipeToEditDraft(rawText) {
+    const modeEl = document.querySelector('input[name="ai-import-mode"]:checked');
+    const isOverwrite = Boolean(state.aiImportTargetRecipeId && modeEl && modeEl.value === 'overwrite');
+    const targetRecipe = isOverwrite
+      ? state.recipes.find((r) => r.id === state.aiImportTargetRecipeId)
+      : null;
+
+    const draft = BrewAIImport.parseAIRecipeText(rawText, {
+      targetRecipeId: targetRecipe ? targetRecipe.id : null,
+      existingLogs: targetRecipe ? targetRecipe.logs : []
+    });
+
+    state.editDraft = draft;
+    state.editDraftFromAI = true;
+    state.view = 'edit';
+    closeModal();
+    window.scrollTo(0, 0);
+    render();
+    showToast('AIレシピを編集画面に読み込みました。確認後に保存してください');
+  }
+
+  async function pasteAndImportAIRecipe() {
+    const ta = document.getElementById('ai-import-textarea');
+    const errEl = document.getElementById('ai-import-error');
+    if (errEl) errEl.classList.add('hidden');
+
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      if (ta) ta.focus();
+      showAIImportError('お使いのブラウザではクリップボード自動読み取りが制限されています。下の入力欄を長押しして貼り付けてください。');
+      return;
+    }
+
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (!clipText || !clipText.trim()) {
+        if (ta) ta.focus();
+        showAIImportError('クリップボードが空です。Geminiの回答をコピーしてからもう一度お試しください。');
+        return;
+      }
+      if (ta) ta.value = clipText;
+      applyParsedRecipeToEditDraft(clipText);
+    } catch (err) {
+      if (err && err.name && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+        if (ta) ta.focus();
+        showAIImportError('クリップボードの読み取りが許可されませんでした。下の入力欄を長押しして手動で貼り付けてください。');
+      } else {
+        showAIImportError((err && err.message) || '取り込みに失敗しました');
+      }
+    }
+  }
+
+  function submitAIImportText() {
+    const ta = document.getElementById('ai-import-textarea');
+    const errEl = document.getElementById('ai-import-error');
+    if (errEl) errEl.classList.add('hidden');
+    const rawText = ta ? ta.value : '';
+    try {
+      applyParsedRecipeToEditDraft(rawText);
+    } catch (err) {
+      showAIImportError((err && err.message) || 'JSONの解析に失敗しました');
+    }
+  }
+
+  async function copyGeminiGemInstructions() {
+    try {
+      await writeClipboardText(BrewAIImport.GEMINI_GEM_INSTRUCTIONS);
+      showToast(
+        'Gemini Gem 用指示文をコピーしました！',
+        `<a href="https://gemini.google.com/gems/create" target="_blank" rel="noopener" class="shrink-0 bg-amber-500 hover:bg-amber-400 text-espresso-900 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">Gem作成 ${icons.external}</a>`
+      );
+    } catch (_) {
+      showToast('コピーに失敗しました');
+    }
+  }
+
+  async function copyQuickRecipePrompt() {
+    try {
+      await writeClipboardText(BrewAIImport.QUICK_PROMPT_TEMPLATE);
+      showToast(
+        'レシピ作成プロンプトをコピーしました！',
+        `<a href="https://gemini.google.com/" target="_blank" rel="noopener" class="shrink-0 bg-amber-500 hover:bg-amber-400 text-espresso-900 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">Geminiを開く ${icons.external}</a>`
+      );
+    } catch (_) {
+      showToast('コピーに失敗しました');
+    }
+  }
+
   function closeModal() {
     state.modalOpen = null;
+    state.aiImportTargetRecipeId = null;
     const root = document.getElementById('modal-root');
     root.classList.add('hidden');
     root.innerHTML = '';
@@ -1588,6 +1826,12 @@
     toggleWakeLock,
     changeCopyLogLimit,
     copyForGemini,
+    toggleIncludeJsonInPrompt,
+    openAIImportModal,
+    pasteAndImportAIRecipe,
+    submitAIImportText,
+    copyGeminiGemInstructions,
+    copyQuickRecipePrompt,
     updateDraftField,
     updateDraftStep,
     addDraftStep,

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'brewlab-cache-v1';
+const CACHE_NAME = 'brewlab-cache-v2';
 const PRECACHE_URLS = [
   './',
   './index.html',
   './styles.css',
   './storage.js',
   './gist-sync.js',
+  './ai-import.js',
   './app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
